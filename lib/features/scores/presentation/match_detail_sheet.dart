@@ -80,7 +80,7 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
       if (mounted) {
         setState(() {
           _detail = detail;
-          _report = readableReport(detail.asText);
+          _report = readableReport(detail.briefingText);
         });
       }
     } catch (_) {
