@@ -46,21 +46,6 @@ class MatchDetail {
     ],
   ].where((s) => s.isNotEmpty).join('\n');
 
-  String get briefingText => [
-    ...plays.take(8),
-    for (final team in teams) ...[
-      team.name,
-      for (final key in team.values.keys.take(10))
-        '${team.labels[key] ?? key}: ${team.values[key]}',
-    ],
-    for (final section in sections.take(10)) ...[
-      section.title,
-      section.headers.join(' | '),
-      for (final row in section.rows.take(6)) row.join(' | '),
-    ],
-    if (article.isNotEmpty) String.fromCharCodes(article.runes.take(1200)),
-  ].join('\n');
-
   factory MatchDetail.fromEspn(Map<String, dynamic> data) {
     final article = data['article'] as Map<String, dynamic>?;
     return MatchDetail(
