@@ -103,16 +103,20 @@ void main() {
       preferences,
       keys,
       generate: (_, _, prompt) async {
-        expect(prompt, contains('총 4줄의 일반 텍스트'));
+        expect(prompt, contains('승부처와 주요 선수의 활약'));
         expect(prompt, contains(fixture.title));
         expect(prompt, contains('핵심 기록'));
+        expect(prompt, contains('후반 결승 득점'));
         expect(prompt, isNot(contains('잘린 기록')));
-        expect(prompt.length, lessThan(6500));
+        expect(prompt.length, lessThan(24500));
         return '**경기 결과**\n관전 포인트: __수비__';
       },
     );
     await service.setModel('gemini-test-model');
-    final text = await service.summarize(fixture, '핵심 기록 ${'가' * 7000} 잘린 기록');
+    final text = await service.summarize(
+      fixture,
+      '핵심 기록 ${'가' * 7000} 후반 결승 득점 ${'나' * 24000} 잘린 기록',
+    );
     expect(text, '경기 결과\n관전 포인트: 수비');
     expect(service.cached(fixture), text);
   });

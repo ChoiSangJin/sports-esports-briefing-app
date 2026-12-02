@@ -61,6 +61,7 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
   String _report = '';
   MatchDetail _detail = const MatchDetail();
   String? _summary, _error, _detailError;
+  Duration? _detailElapsed, _summaryElapsed;
   bool _loading = true, _busy = false;
   int _section = 0;
   @override
@@ -71,6 +72,7 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
   }
 
   Future<void> _load() async {
+    final watch = Stopwatch()..start();
     setState(() {
       _loading = true;
       _detailError = null;
@@ -80,7 +82,7 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
       if (mounted) {
         setState(() {
           _detail = detail;
-          _report = readableReport(detail.briefingText);
+          _report = readableReport(detail.asText);
         });
       }
     } catch (_) {
@@ -88,7 +90,12 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
         setState(() => _detailError = '상세 리포트를 가져오지 못했습니다. 스코어만으로 요약할 수 있습니다.');
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _detailElapsed = watch.elapsed;
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -96,7 +103,9 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
     setState(() {
       _busy = true;
       _error = null;
+      _summaryElapsed = null;
     });
+    Stopwatch? watch;
     try {
       final key = await ref.read(keyStorageProvider).read();
       if (key == null ||
@@ -111,6 +120,7 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
         if (!mounted) return;
         setState(() => _busy = true);
       }
+      watch = Stopwatch()..start();
       final result = await ref
           .read(aiProvider)
           .summarize(widget.match, _report, refresh: refresh);
@@ -120,9 +130,17 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
     } catch (_) {
       if (mounted) setState(() => _error = '요약 또는 기기 저장소에 접근할 수 없습니다.');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _summaryElapsed = watch?.elapsed;
+          _busy = false;
+        });
+      }
     }
   }
+
+  String _seconds(Duration duration) =>
+      '${(duration.inMilliseconds / 1000).toStringAsFixed(1)}초';
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -207,6 +225,15 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
               ),
               const SizedBox(height: 10),
+              if (_detailElapsed != null || _summaryElapsed != null)
+                Text(
+                  [
+                    if (_detailElapsed case final elapsed?)
+                      '경기 상세 ${_detailError == null ? '조회' : '조회 실패'} ${_seconds(elapsed)}',
+                    if (_summaryElapsed case final elapsed?)
+                      'AI 요약 ${_error == null ? '처리' : '실패까지'} ${_seconds(elapsed)}',
+                  ].join(' · '),
+                ),
               if (_summary != null) ...[
                 SelectableText(_summary!),
                 const SizedBox(height: 8),

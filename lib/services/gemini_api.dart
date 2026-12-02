@@ -108,7 +108,7 @@ class GeminiApi {
               ],
             },
           ],
-          'generationConfig': {'maxOutputTokens': connectionTest ? 256 : 2048},
+          'generationConfig': {'maxOutputTokens': connectionTest ? 256 : 8192},
         },
       );
       final candidates = response.data?['candidates'] as List? ?? [];
