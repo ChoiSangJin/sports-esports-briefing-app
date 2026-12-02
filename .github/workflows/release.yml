@@ -14,6 +14,8 @@ permissions:
 concurrency:
   group: android-release
   cancel-in-progress: false
+env:
+  UPDATE_CERT_SHA256: ebd50026880286899e286b7cab2a240aed5b64a3b19b5a1b12addc6a8d2b8d6e
 jobs:
   release:
     if: github.ref == 'refs/heads/main'
@@ -45,11 +47,18 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FRESH_INSTALL: ${{ inputs.fresh_install }}
         run: |
+          set -o pipefail
           keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD >/dev/null ||
             { echo '::error::Check ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD.'; exit 1; }
           keytool -certreq -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" -keypass:env ANDROID_KEY_PASSWORD >/dev/null ||
             { echo '::error::Check ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.'; exit 1; }
+          cert_digest=$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          if [[ "$FRESH_INSTALL" != true && "$cert_digest" != "$UPDATE_CERT_SHA256" ]]; then
+            echo "::error::Signing certificate $cert_digest does not match v1.10.1 ($UPDATE_CERT_SHA256)."
+            exit 1
+          fi
           flutter build apk --release --target-platform android-arm64 --split-per-abi
       - name: Publish APK and checksum
         env:
@@ -65,7 +74,11 @@ jobs:
           if [[ "$FRESH_INSTALL" == true ]]; then
             release_options+=(--notes '신규 설치용 ARM64 APK입니다. 서명 키가 변경되어 이전 버전에 덮어쓸 수 없습니다. 기존 앱을 삭제하면 로컬 설정과 저장 데이터가 지워질 수 있습니다.')
           else
-            grep -Fx 'Signer #1 certificate SHA-256 digest: ebd50026880286899e286b7cab2a240aed5b64a3b19b5a1b12addc6a8d2b8d6e' <<< "$certificate"
+            if ! grep -Fqi "$UPDATE_CERT_SHA256" <<< "$certificate"; then
+              echo '::error::APK signer does not match the v1.10.1 certificate.'
+              printf '%s\n' "$certificate"
+              exit 1
+            fi
           fi
           sha256sum app-arm64-v8a-release.apk > SHA256SUMS
           gh release create "$RELEASE_TAG" app-arm64-v8a-release.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "스포츠 한눈에 $RELEASE_TAG" "${release_options[@]}"
