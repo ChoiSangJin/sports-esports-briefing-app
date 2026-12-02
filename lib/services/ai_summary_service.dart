@@ -82,7 +82,12 @@ class AiSummaryService {
     if (!AiModel.validId(selectedModel)) {
       throw const AiFailure('사용할 모델을 선택하거나 모델 ID를 입력해 주세요.');
     }
-    await _request(key, selectedModel, 'Reply with OK only.');
+    await _request(
+      key,
+      selectedModel,
+      'Reply with OK only.',
+      connectionTest: true,
+    );
     await keys.save(key);
     await setModel(selectedModel);
   }
@@ -152,14 +157,19 @@ $clipped
   Future<String> _request(
     String key,
     String selectedModel,
-    String prompt,
-  ) async {
+    String prompt, {
+    bool connectionTest = false,
+  }) async {
     try {
-      final result = await (_generate ?? _api.generate)(
-        key,
-        selectedModel,
-        prompt,
-      ).timeout(const Duration(seconds: 45));
+      final result =
+          await (_generate?.call(key, selectedModel, prompt) ??
+                  _api.generate(
+                    key,
+                    selectedModel,
+                    prompt,
+                    connectionTest: connectionTest,
+                  ))
+              .timeout(const Duration(seconds: 65));
       if (result.trim().isEmpty) {
         throw const AiFailure('AI 응답이 비어 있습니다. 다시 시도해 주세요.');
       }
@@ -167,7 +177,8 @@ $clipped
     } on AiFailure {
       rethrow;
     } on TimeoutException {
-      throw const AiFailure('AI 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.');
+      final operation = connectionTest ? '연결 테스트' : '응답 생성';
+      throw AiFailure('$operation · 전체 요청 시간 초과 (65초)');
     } catch (_) {
       // SDK exceptions may contain request details: never render/log them.
       throw const AiFailure('AI 요청에 실패했습니다. 키, 모델 접근 권한, 할당량과 네트워크를 확인하세요.');
