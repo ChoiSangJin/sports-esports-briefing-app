@@ -1,0 +1,37 @@
+name: Publish verified sports update
+on:
+  push:
+    branches: [deploy/v1.10.0]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify reviewed source, checksum and release signer
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "::error::Release validation failed at line $LINENO: $BASH_COMMAND"' ERR
+          for path in lib android pubspec.yaml pubspec.lock; do
+            test "$(git rev-parse HEAD:$path)" = "$(git rev-parse 47b372c21d59741f3b2ace9ca9c7af666e5d34be:$path)"
+          done
+          cd .release-input
+          printf '%s  %s\n' 89ae76a96cd4fc57362e66f8217e20b5da32c10eb83f04c7e6ed4d0fba7ff046 app-arm64-v8a-release.apk | sha256sum --check
+          sha256sum --check SHA256SUMS
+          signer=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
+          "$signer" verify --verbose --print-certs-pem app-arm64-v8a-release.apk > signature.txt
+          cert_sha=$(openssl x509 -in signature.txt -outform DER | sha256sum | cut -d' ' -f1)
+          test "$cert_sha" = 276f7c87855686fb1331fef799a5b5f899d65f5d2891e9ff1142308bfa04fef8
+      - name: Upload and publish signed update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.10.0 .release-input/app-arm64-v8a-release.apk .release-input/SHA256SUMS --target 47b372c21d59741f3b2ace9ca9c7af666e5d34be --title '스포츠 한눈에 v1.10.0' --generate-notes --repo "$GITHUB_REPOSITORY"
