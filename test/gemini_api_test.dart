@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +10,50 @@ import 'package:sports_esports_briefing/services/api_key_storage_service.dart';
 import 'support/http_fixture.dart';
 
 void main() {
+  test(
+    'SSE exposes partial text before completion and preserves split UTF-8',
+    () async {
+      final stream = StreamController<Uint8List>();
+      addTearDown(() {
+        unawaited(stream.close());
+      });
+      final first = Completer<String>();
+      final dio = Dio()
+        ..httpClientAdapter = HttpFixture((options) {
+          expect(
+            options.uri.path,
+            '/v1beta/models/gemini-test:streamGenerateContent',
+          );
+          expect(options.queryParameters['alt'], 'sse');
+          return ResponseBody(stream.stream, 200);
+        });
+      addTearDown(dio.close);
+      final result = GeminiApi(dio).generate(
+        'fixture-key',
+        'gemini-test',
+        'report',
+        onProgress: (text) {
+          if (!first.isCompleted) first.complete(text);
+        },
+      );
+      final bytes = utf8.encode(
+        'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"한"}]}}]}\r\n\r\n',
+      );
+      final split = bytes.indexOf(utf8.encode('한').first) + 1;
+      stream.add(Uint8List.fromList(bytes.take(split).toList()));
+      stream.add(Uint8List.fromList(bytes.skip(split).toList()));
+      expect(await first.future, '한');
+      stream.add(
+        Uint8List.fromList(
+          utf8.encode(
+            'data: {"candidates":[{"content":{"parts":[{"text":"글"}]},"finishReason":"STOP"}]}\n\n',
+          ),
+        ),
+      );
+      expect(await result, '한글');
+    },
+  );
+
   test(
     'model discovery follows pagination, accepts newer models and excludes non-text models',
     () async {

@@ -61,7 +61,8 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
   String _report = '';
   MatchDetail _detail = const MatchDetail();
   String? _summary, _error, _detailError;
-  Duration? _detailElapsed, _summaryElapsed;
+  String? _partialSummary;
+  Duration? _detailElapsed, _summaryElapsed, _firstTextElapsed;
   bool _loading = true, _busy = false;
   int _section = 0;
   @override
@@ -104,6 +105,8 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
       _busy = true;
       _error = null;
       _summaryElapsed = null;
+      _firstTextElapsed = null;
+      _partialSummary = null;
     });
     Stopwatch? watch;
     try {
@@ -120,10 +123,21 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
         if (!mounted) return;
         setState(() => _busy = true);
       }
-      watch = Stopwatch()..start();
+      final timer = watch = Stopwatch()..start();
       final result = await ref
           .read(aiProvider)
-          .summarize(widget.match, _report, refresh: refresh);
+          .summarize(
+            widget.match,
+            _report,
+            refresh: refresh,
+            onProgress: (text) {
+              if (!mounted) return;
+              setState(() {
+                _firstTextElapsed ??= timer.elapsed;
+                _partialSummary = text;
+              });
+            },
+          );
       if (mounted) setState(() => _summary = result);
     } on AiFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -133,6 +147,7 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
       if (mounted) {
         setState(() {
           _summaryElapsed = watch?.elapsed;
+          _partialSummary = null;
           _busy = false;
         });
       }
@@ -225,16 +240,22 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
               ),
               const SizedBox(height: 10),
-              if (_detailElapsed != null || _summaryElapsed != null)
+              if (_detailElapsed != null ||
+                  _summaryElapsed != null ||
+                  _firstTextElapsed != null)
                 Text(
                   [
                     if (_detailElapsed case final elapsed?)
                       '경기 상세 ${_detailError == null ? '조회' : '조회 실패'} ${_seconds(elapsed)}',
+                    if (_firstTextElapsed case final elapsed?)
+                      '첫 텍스트 ${_seconds(elapsed)}',
                     if (_summaryElapsed case final elapsed?)
                       'AI 요약 ${_error == null ? '처리' : '실패까지'} ${_seconds(elapsed)}',
                   ].join(' · '),
                 ),
-              if (_summary != null) ...[
+              if (_partialSummary case final text?)
+                Text(text)
+              else if (_summary != null) ...[
                 SelectableText(_summary!),
                 const SizedBox(height: 8),
                 const Text(
@@ -261,7 +282,9 @@ class _MatchDetailSheetState extends ConsumerState<MatchDetailSheet> {
                       : const Icon(Icons.auto_awesome),
                   label: Text(
                     _busy
-                        ? '요약 생성 중…'
+                        ? (_partialSummary == null
+                              ? '첫 응답 기다리는 중…'
+                              : '분석 이어 쓰는 중…')
                         : _summary != null
                         ? '다시 요약 (API 호출)'
                         : 'Gemini AI로 한국어 3줄 요약 & 분석 보기',
