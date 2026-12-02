@@ -80,7 +80,7 @@ class GeminiApi {
     } on AiFailure {
       rethrow;
     } on DioException catch (e) {
-      throw failure(e.response?.statusCode);
+      throw _requestFailure(e, '모델 목록 조회');
     } catch (_) {
       throw failure(null);
     }
@@ -123,10 +123,58 @@ class GeminiApi {
     } on AiFailure {
       rethrow;
     } on DioException catch (e) {
-      throw failure(e.response?.statusCode);
+      throw _requestFailure(e, '응답 생성');
     } catch (_) {
       throw failure(null);
     }
+  }
+
+  static AiFailure _requestFailure(DioException error, String operation) {
+    final response = error.response;
+    final code = response?.statusCode;
+    final payload = response?.data;
+    final details = payload is Map ? payload['error'] : null;
+    final status = details is Map ? details['status'] : null;
+    const knownStatuses = {
+      'INVALID_ARGUMENT',
+      'FAILED_PRECONDITION',
+      'UNAUTHENTICATED',
+      'PERMISSION_DENIED',
+      'NOT_FOUND',
+      'RESOURCE_EXHAUSTED',
+      'INTERNAL',
+      'UNAVAILABLE',
+      'DEADLINE_EXCEEDED',
+    };
+    const knownReasons = {
+      'API_KEY_INVALID',
+      'API_KEY_SERVICE_BLOCKED',
+      'API_KEY_HTTP_REFERRER_BLOCKED',
+      'API_KEY_ANDROID_APP_BLOCKED',
+      'SERVICE_DISABLED',
+      'BILLING_DISABLED',
+      'RATE_LIMIT_EXCEEDED',
+    };
+    final entries = details is Map ? details['details'] : null;
+    final reasons = <String>{
+      if (entries is List)
+        for (final entry in entries)
+          if (entry is Map && knownReasons.contains(entry['reason']))
+            entry['reason'] as String,
+    };
+    final diagnostic = [
+      operation,
+      if (code != null) 'HTTP $code' else 'HTTP 응답 없음',
+      if (knownStatuses.contains(status)) status as String,
+      ...reasons,
+    ].join(' · ');
+    final guidance = switch (error.type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout => '연결 또는 응답 시간이 초과됐습니다. 다시 시도해 주세요.',
+      _ => failure(code).message,
+    };
+    return AiFailure('$guidance\n$diagnostic');
   }
 
   static AiFailure failure(int? status) => AiFailure(switch (status) {
