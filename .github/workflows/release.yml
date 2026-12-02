@@ -5,6 +5,10 @@ on:
       tag:
         description: 'New release tag (for example v1.0.1); update pubspec version first'
         required: true
+      fresh_install:
+        description: 'Publish as a fresh install when changing the signing key'
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -51,14 +55,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          FRESH_INSTALL: ${{ inputs.fresh_install }}
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           cd build/app/outputs/flutter-apk
           signer=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
-          "$signer" verify --print-certs app-arm64-v8a-release.apk |
-            grep -Fx 'Signer #1 certificate SHA-256 digest: 276f7c87855686fb1331fef799a5b5f899d65f5d2891e9ff1142308bfa04fef8'
+          certificate=$("$signer" verify --print-certs app-arm64-v8a-release.apk)
+          release_options=(--generate-notes)
+          if [[ "$FRESH_INSTALL" == true ]]; then
+            release_options+=(--notes '신규 설치용 ARM64 APK입니다. 서명 키가 변경되어 이전 버전에 덮어쓸 수 없습니다. 기존 앱을 삭제하면 로컬 설정과 저장 데이터가 지워질 수 있습니다.')
+          else
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 276f7c87855686fb1331fef799a5b5f899d65f5d2891e9ff1142308bfa04fef8' <<< "$certificate"
+          fi
           sha256sum app-arm64-v8a-release.apk > SHA256SUMS
-          gh release create "$RELEASE_TAG" app-arm64-v8a-release.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "스포츠 한눈에 $RELEASE_TAG" --generate-notes
+          gh release create "$RELEASE_TAG" app-arm64-v8a-release.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "스포츠 한눈에 $RELEASE_TAG" "${release_options[@]}"
       - name: Remove restored signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
