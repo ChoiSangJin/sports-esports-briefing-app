@@ -17,6 +17,8 @@ class DashboardScreen extends ConsumerWidget {
     final day = ref.watch(selectedDateProvider);
     final selected = ref.watch(selectedLeagueProvider);
     final favorites = ref.watch(favoritesProvider);
+    final favoriteTeams = ref.watch(favoriteTeamsProvider);
+    final myMatches = ref.watch(myMatchesProvider);
     final leagues = [...League.values]
       ..sort((a, b) {
         final favored =
@@ -46,6 +48,42 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: '관심 리그 선택',
+            icon: const Icon(Icons.star_outline),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              builder: (_) => Consumer(
+                builder: (context, ref, _) => SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('관심 리그 선택'),
+                        const Text('팀은 경기 상세에서 별표로 추가할 수 있습니다.'),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final league in League.values)
+                              FilterChip(
+                                label: Text(league.label),
+                                selected: ref
+                                    .watch(favoritesProvider)
+                                    .contains(league),
+                                onSelected: (_) => ref
+                                    .read(favoritesProvider.notifier)
+                                    .toggle(league),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'API Key & 설정',
             onPressed: () => showApiKeySheet(context),
@@ -125,22 +163,40 @@ class DashboardScreen extends ConsumerWidget {
                 style: TextStyle(color: TacticalColors.secondary, fontSize: 11),
               ),
             ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ChoiceChip(
+                  label: const Text('전체'),
+                  selected: !myMatches,
+                  onSelected: (_) =>
+                      ref.read(myMatchesProvider.notifier).state = false,
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('내 경기'),
+                  selected: myMatches,
+                  onSelected: (_) =>
+                      ref.read(myMatchesProvider.notifier).state = true,
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Wrap(
+                alignment: WrapAlignment.center,
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: const Text('ALL'),
+                      label: const Text('모든 리그'),
                       selected: selected == null,
                       onSelected: (_) =>
                           ref.read(selectedLeagueProvider.notifier).state =
                               null,
                     ),
                   ),
-                  for (final league in League.values)
+                  for (final league in leagues)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
@@ -204,36 +260,75 @@ class DashboardScreen extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    data: (results) => SingleChildScrollView(
-                      key: ValueKey(view),
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final league
-                              in (selected == null ? leagues : [selected]))
-                            _LeagueSection(
-                              key: ValueKey(league),
-                              league: league,
-                              data: results.firstWhere(
-                                (r) => r.league == league,
+                    data: (results) {
+                      final visible = [
+                        for (final result in results)
+                          if (!myMatches || favorites.contains(result.league))
+                            result
+                          else if (result.matches.any(
+                            (match) => match.participants.any(
+                              (team) => favoriteTeams.contains(
+                                FavoriteTeams.key(result.league, team.name),
                               ),
                             ),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Text(
-                              '공개 제공처 데이터 · 지연 또는 누락될 수 있습니다.\nAI 요약은 Google에 경기 자료를 전송하며 오류가 있을 수 있습니다.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: TacticalColors.secondary,
-                                fontSize: 11,
+                          ))
+                            LeagueResult(
+                              result.league,
+                              result.matches
+                                  .where(
+                                    (match) => match.participants.any(
+                                      (team) => favoriteTeams.contains(
+                                        FavoriteTeams.key(
+                                          result.league,
+                                          team.name,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              result.warning,
+                              result.source,
+                              result.isUpcoming,
+                              result.seasonNotice,
+                              result.checkedAt,
+                            ),
+                      ];
+                      return SingleChildScrollView(
+                        key: ValueKey(view),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (visible.isEmpty)
+                              const Text(
+                                '표시할 관심 경기가 없습니다. 상단 별표에서 관심 리그를 추가하세요.',
+                              ),
+                            for (final league
+                                in (selected == null ? leagues : [selected]))
+                              if (visible.any((r) => r.league == league))
+                                _LeagueSection(
+                                  key: ValueKey(league),
+                                  league: league,
+                                  data: visible.firstWhere(
+                                    (r) => r.league == league,
+                                  ),
+                                ),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 16),
+                              child: Text(
+                                '공개 제공처 데이터 · 지연 또는 누락될 수 있습니다.\nAI 요약은 Google에 경기 자료를 전송하며 오류가 있을 수 있습니다.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: TacticalColors.secondary,
+                                  fontSize: 11,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -245,12 +340,12 @@ class DashboardScreen extends ConsumerWidget {
   }
 }
 
-class _LeagueSection extends StatelessWidget {
+class _LeagueSection extends ConsumerWidget {
   const _LeagueSection({super.key, required this.league, required this.data});
   final League league;
   final LeagueResult data;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -267,6 +362,12 @@ class _LeagueSection extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (data.checkedAt case final checked?)
+              Text(
+                '${data.source.isEmpty ? league.label : data.source} · '
+                '${data.warning == null ? '조회' : '조회 실패'} '
+                '${TimeOfDay.fromDateTime(checked.toLocal()).format(context)}',
+              ),
             if (data.seasonNotice != null)
               Card(
                 child: Padding(
@@ -277,14 +378,22 @@ class _LeagueSection extends StatelessWidget {
                   ),
                 ),
               ),
-            if (data.isUpcoming)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
+            if (data.isUpcoming && data.matches.isNotEmpty) ...[
+              const Text('선택한 날짜에 제공된 경기가 없습니다.'),
+              TextButton(
+                onPressed: () {
+                  final date = data.matches.first.startsAt.toLocal();
+                  ref.read(selectedDateProvider.notifier).state = DateTime(
+                    date.year,
+                    date.month,
+                    date.day,
+                  );
+                },
                 child: Text(
-                  '선택한 날짜에 경기가 없어 다음 예정 경기를 표시합니다.',
-                  style: TextStyle(color: TacticalColors.secondary),
+                  '다음 경기 보기 · ${MaterialLocalizations.of(context).formatMediumDate(data.matches.first.startsAt.toLocal())}',
                 ),
               ),
+            ],
             if (league == League.lol)
               const MatchSourceLink(
                 label: 'LoL 공식 일정 · 공개된 일정 범위',
@@ -336,20 +445,11 @@ class _LeagueSection extends StatelessWidget {
                   style: TextStyle(color: TacticalColors.secondary),
                 ),
               ),
-            for (final match in data.matches)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (data.isUpcoming)
-                    Text(
-                      '${match.startsAt.toLocal().year}.${match.startsAt.toLocal().month.toString().padLeft(2, '0')}.${match.startsAt.toLocal().day.toString().padLeft(2, '0')} ${match.startsAt.toLocal().hour.toString().padLeft(2, '0')}:${match.startsAt.toLocal().minute.toString().padLeft(2, '0')}',
-                      style: const TextStyle(color: TacticalColors.secondary),
-                    ),
-                  MatchCard(
-                    match: match,
-                    onTap: () => showMatchDetail(context, match),
-                  ),
-                ],
+            for (final match
+                in data.isUpcoming ? const <UnifiedMatchModel>[] : data.matches)
+              MatchCard(
+                match: match,
+                onTap: () => showMatchDetail(context, match),
               ),
           ],
         ),

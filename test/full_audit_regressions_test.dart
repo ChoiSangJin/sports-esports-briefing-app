@@ -100,7 +100,7 @@ void main() {
       final result = await ScoreRepository(
         dio,
         clock: () => DateTime(2026, 10, 30),
-      ).load(League.f1, DateTime(2026, 10, 25));
+      ).load(League.f1, DateTime.utc(2026, 10, 25, 20).toLocal());
       expect(result.warning, isNull);
       expect(result.matches.single.standings, hasLength(22));
       expect(paths, contains('/ergast/f1/2026/20/results.json'));

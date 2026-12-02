@@ -32,7 +32,10 @@ class _ApiKeySheetState extends ConsumerState<ApiKeySheet> {
   @override
   void initState() {
     super.initState();
-    _modelController.text = ref.read(aiProvider).model;
+    final savedModel = ref.read(aiProvider).model;
+    _modelController.text = savedModel.isEmpty
+        ? 'gemini-2.5-flash'
+        : savedModel;
     _models = ref.read(aiProvider).availableModels;
   }
 
@@ -84,7 +87,12 @@ class _ApiKeySheetState extends ConsumerState<ApiKeySheet> {
       setState(() {
         _models = models;
         if (!models.any((m) => m.id == _modelController.text.trim())) {
-          _modelController.clear();
+          _modelController.text = models
+              .firstWhere(
+                (model) => model.id == 'gemini-2.5-flash',
+                orElse: () => models.first,
+              )
+              .id;
         }
         _message = '${models.length}개 모델을 조회했습니다. 모델을 선택하고 연결 테스트 후 저장하세요.';
       });
@@ -150,7 +158,7 @@ class _ApiKeySheetState extends ConsumerState<ApiKeySheet> {
             ),
             const SizedBox(height: 12),
             const Text(
-              '키는 Android 보안 저장소에 보관됩니다. 연결 테스트와 요약은 Google로 전송되며 계정의 할당량 또는 비용이 적용될 수 있습니다.',
+              'AI 브리핑을 사용하려면 키를 발급받아 붙여넣고 연결 테스트 후 저장하세요. 권장 모델을 기본으로 제공합니다. 키는 기기에 암호화해 저장하며 Google로 전송되는 요청에는 계정의 할당량 또는 비용이 적용될 수 있습니다.',
             ),
             const SizedBox(height: 16),
             TextField(
@@ -215,17 +223,22 @@ class _ApiKeySheetState extends ConsumerState<ApiKeySheet> {
               ),
             ],
             const SizedBox(height: 12),
-            TextField(
-              controller: _modelController,
-              enabled: !_busy,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: const InputDecoration(
-                labelText: '모델 ID · 직접 입력 가능',
-                helperText: '목록 조회가 어려우면 AI Studio의 모델 ID를 입력하세요.',
-                helperMaxLines: 2,
-              ),
-              onChanged: (_) => setState(() {}),
+            ExpansionTile(
+              title: const Text('고급 설정 · 모델 ID 직접 입력'),
+              children: [
+                TextField(
+                  controller: _modelController,
+                  enabled: !_busy,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: '모델 ID · 직접 입력 가능',
+                    helperText: '목록 조회가 어려우면 AI Studio의 모델 ID를 입력하세요.',
+                    helperMaxLines: 2,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             FilledButton(
