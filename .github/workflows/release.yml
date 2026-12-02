@@ -41,7 +41,12 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: flutter build apk --release --target-platform android-arm64 --split-per-abi
+        run: |
+          keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD >/dev/null ||
+            { echo '::error::Check ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD.'; exit 1; }
+          keytool -certreq -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" -keypass:env ANDROID_KEY_PASSWORD >/dev/null ||
+            { echo '::error::Check ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.'; exit 1; }
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
       - name: Publish APK and checksum
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,6 +54,9 @@ jobs:
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           cd build/app/outputs/flutter-apk
+          signer=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
+          "$signer" verify --print-certs app-arm64-v8a-release.apk |
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 276f7c87855686fb1331fef799a5b5f899d65f5d2891e9ff1142308bfa04fef8'
           sha256sum app-arm64-v8a-release.apk > SHA256SUMS
           gh release create "$RELEASE_TAG" app-arm64-v8a-release.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "스포츠 한눈에 $RELEASE_TAG" --generate-notes
       - name: Remove restored signing key
