@@ -106,7 +106,14 @@ void main() {
         final dio = Dio()
           ..httpClientAdapter = HttpFixture(
             (_) => jsonResponse({
-              'error': {'message': 'DO-NOT-LEAK fixture-key'},
+              'error': {
+                'message': 'DO-NOT-LEAK fixture-key',
+                'status': 'NOT_FOUND',
+                'details': [
+                  {'reason': 'SERVICE_DISABLED'},
+                  {'reason': 'DO-NOT-LEAK'},
+                ],
+              },
             }, status: status),
           );
         await expectLater(
@@ -118,6 +125,9 @@ void main() {
               allOf(
                 isNot(contains('DO-NOT-LEAK')),
                 isNot(contains('fixture-key')),
+                contains('응답 생성 · HTTP $status'),
+                contains('NOT_FOUND'),
+                contains('SERVICE_DISABLED'),
                 contains(switch (status) {
                   429 => '할당량',
                   404 => '모델',
