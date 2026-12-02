@@ -18,6 +18,7 @@ class LeagueResult {
     this.source = '',
     this.isUpcoming = false,
     this.seasonNotice,
+    this.checkedAt,
   ]);
   final League league;
   final List<UnifiedMatchModel> matches;
@@ -25,6 +26,7 @@ class LeagueResult {
   final String source;
   final bool isUpcoming;
   final String? seasonNotice;
+  final DateTime? checkedAt;
 }
 
 class ScoreRepository {
@@ -59,6 +61,19 @@ class ScoreRepository {
     League.mlb: 'baseball/mlb',
     League.epl: 'soccer/eng.1',
   };
+
+  Future<LeagueResult> loadWithTimestamp(League league, DateTime day) async {
+    final result = await load(league, day);
+    return LeagueResult(
+      league,
+      result.matches,
+      result.warning,
+      result.source,
+      result.isUpcoming,
+      result.seasonNotice,
+      _now(),
+    );
+  }
 
   Future<LeagueResult> load(League league, DateTime day) async {
     if (DateTime.now().difference(_cachedAt).inSeconds >= 60) {

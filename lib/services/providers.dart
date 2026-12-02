@@ -44,6 +44,26 @@ final selectedDateProvider = StateProvider((ref) {
   return DateTime(now.year, now.month, now.day);
 });
 final selectedLeagueProvider = StateProvider<League?>((ref) => null);
+final myMatchesProvider = StateProvider<bool>((ref) => false);
+final favoriteTeamsProvider = StateNotifierProvider<FavoriteTeams, Set<String>>(
+  (ref) => FavoriteTeams(ref.watch(preferencesProvider)),
+);
+
+class FavoriteTeams extends StateNotifier<Set<String>> {
+  FavoriteTeams(this.preferences)
+    : super((preferences.getStringList('favorite_teams') ?? []).toSet());
+  final SharedPreferences preferences;
+
+  static String key(League league, String team) => '${league.name}:$team';
+
+  Future<void> toggle(String team) async {
+    final next = {...state};
+    if (!next.remove(team)) next.add(team);
+    state = next;
+    await preferences.setStringList('favorite_teams', next.toList());
+  }
+}
+
 final favoritesProvider = StateNotifierProvider<Favorites, Set<League>>(
   (ref) => Favorites(ref.watch(preferencesProvider)),
 );
@@ -83,7 +103,7 @@ final leagueScoresProvider = FutureProvider.autoDispose
         });
         ref.onDispose(timer.cancel);
       }
-      return ref.watch(repositoryProvider).load(league, day);
+      return ref.watch(repositoryProvider).loadWithTimestamp(league, day);
     });
 
 // Keep all leagues in the active view observed, and publish one complete list.
