@@ -86,7 +86,12 @@ class GeminiApi {
     }
   }
 
-  Future<String> generate(String key, String model, String prompt) async {
+  Future<String> generate(
+    String key,
+    String model,
+    String prompt, {
+    bool connectionTest = false,
+  }) async {
     if (!AiModel.validId(model)) {
       throw const AiFailure('사용할 모델을 선택하거나 모델 ID를 입력해 주세요.');
     }
@@ -103,7 +108,7 @@ class GeminiApi {
               ],
             },
           ],
-          'generationConfig': {'maxOutputTokens': 8192},
+          'generationConfig': {'maxOutputTokens': connectionTest ? 256 : 8192},
         },
       );
       final candidates = response.data?['candidates'] as List? ?? [];
@@ -123,7 +128,7 @@ class GeminiApi {
     } on AiFailure {
       rethrow;
     } on DioException catch (e) {
-      throw _requestFailure(e, '응답 생성');
+      throw _requestFailure(e, connectionTest ? '연결 테스트' : '응답 생성');
     } catch (_) {
       throw failure(null);
     }
@@ -169,9 +174,13 @@ class GeminiApi {
       ...reasons,
     ].join(' · ');
     final guidance = switch (error.type) {
-      DioExceptionType.connectionTimeout ||
-      DioExceptionType.sendTimeout ||
-      DioExceptionType.receiveTimeout => '연결 또는 응답 시간이 초과됐습니다. 다시 시도해 주세요.',
+      DioExceptionType.connectionTimeout => 'Google 서버에 연결하는 시간이 초과됐습니다.',
+      DioExceptionType.sendTimeout => 'Google 서버로 요청을 보내는 시간이 초과됐습니다.',
+      DioExceptionType.receiveTimeout => 'Google 서버의 응답을 기다리는 시간이 초과됐습니다.',
+      DioExceptionType.connectionError => 'Google 서버와 연결하지 못했거나 연결이 끊겼습니다.',
+      DioExceptionType.badCertificate => 'Google 서버와의 보안 연결을 확인하지 못했습니다.',
+      DioExceptionType.unknown when code == null =>
+        'Google 요청 처리 중 통신 오류가 발생했습니다. HTTP 상태 코드를 받지 못했습니다.',
       _ => failure(code).message,
     };
     return AiFailure('$guidance\n$diagnostic');

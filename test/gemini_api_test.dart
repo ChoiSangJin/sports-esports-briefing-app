@@ -100,6 +100,45 @@ void main() {
   );
 
   test(
+    'connection test bounds generation and distinguishes transport errors',
+    () async {
+      for (final (type, message) in [
+        (DioExceptionType.connectionError, '연결하지 못했거나 연결이 끊겼습니다'),
+        (DioExceptionType.receiveTimeout, '응답을 기다리는 시간이 초과됐습니다'),
+      ]) {
+        final dio = Dio();
+        addTearDown(dio.close);
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              expect(
+                (options.data as Map)['generationConfig']['maxOutputTokens'],
+                256,
+              );
+              handler.reject(DioException(requestOptions: options, type: type));
+            },
+          ),
+        );
+        await expectLater(
+          GeminiApi(dio).generate(
+            'fixture-key',
+            'gemini-test',
+            'Reply with OK only.',
+            connectionTest: true,
+          ),
+          throwsA(
+            isA<AiFailure>().having(
+              (error) => error.message,
+              'diagnostic',
+              allOf(contains(message), contains('연결 테스트 · HTTP 응답 없음')),
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test(
     'quota and unavailable model errors are actionable and never disclose provider payload',
     () async {
       for (final status in [429, 404, 403]) {
