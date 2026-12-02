@@ -97,6 +97,26 @@ void main() {
     },
   );
 
+  test('briefing bounds input and cleans emphasis before caching', () async {
+    keys.value = 'example-test-key';
+    final service = AiSummaryService(
+      preferences,
+      keys,
+      generate: (_, _, prompt) async {
+        expect(prompt, contains('총 4줄의 일반 텍스트'));
+        expect(prompt, contains(fixture.title));
+        expect(prompt, contains('핵심 기록'));
+        expect(prompt, isNot(contains('잘린 기록')));
+        expect(prompt.length, lessThan(6500));
+        return '**경기 결과**\n관전 포인트: __수비__';
+      },
+    );
+    await service.setModel('gemini-test-model');
+    final text = await service.summarize(fixture, '핵심 기록 ${'가' * 7000} 잘린 기록');
+    expect(text, '경기 결과\n관전 포인트: 수비');
+    expect(service.cached(fixture), text);
+  });
+
   test(
     'concurrent taps deduplicate API calls and example data cannot invoke AI',
     () async {
