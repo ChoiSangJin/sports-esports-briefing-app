@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 class AiFailure implements Exception {
@@ -91,25 +94,30 @@ class GeminiApi {
     String model,
     String prompt, {
     bool connectionTest = false,
+    void Function(String)? onProgress,
   }) async {
     if (!AiModel.validId(model)) {
       throw const AiFailure('사용할 모델을 선택하거나 모델 ID를 입력해 주세요.');
+    }
+    final body = {
+      'contents': [
+        {
+          'role': 'user',
+          'parts': [
+            {'text': prompt},
+          ],
+        },
+      ],
+      'generationConfig': {'maxOutputTokens': connectionTest ? 256 : 8192},
+    };
+    if (onProgress != null && !connectionTest) {
+      return _streamBriefing(key, model, body, onProgress);
     }
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '$_base/models/$model:generateContent',
         options: _options(key),
-        data: {
-          'contents': [
-            {
-              'role': 'user',
-              'parts': [
-                {'text': prompt},
-              ],
-            },
-          ],
-          'generationConfig': {'maxOutputTokens': connectionTest ? 256 : 8192},
-        },
+        data: body,
       );
       final candidates = response.data?['candidates'] as List? ?? [];
       if (candidates.isEmpty) {
@@ -131,6 +139,84 @@ class GeminiApi {
       throw _requestFailure(e, connectionTest ? '연결 테스트' : '응답 생성');
     } catch (_) {
       throw failure(null);
+    }
+  }
+
+  Future<String> _streamBriefing(
+    String key,
+    String model,
+    Map<String, Object> body,
+    void Function(String) onProgress,
+  ) async {
+    final cancel = CancelToken();
+    final deadline = Timer(const Duration(seconds: 65), cancel.cancel);
+    final text = StringBuffer();
+    var completed = false;
+    try {
+      final response = await _dio.post<ResponseBody>(
+        '$_base/models/$model:streamGenerateContent',
+        queryParameters: {'alt': 'sse'},
+        options: _options(key)..responseType = ResponseType.stream,
+        data: body,
+        cancelToken: cancel,
+      );
+      final lines = const LineSplitter().bind(
+        utf8.decoder.bind(response.data!.stream),
+      );
+      final eventData = <String>[];
+      await for (final line in lines.timeout(const Duration(seconds: 45))) {
+        if (line.startsWith('data:')) {
+          eventData.add(line.substring(5).trimLeft());
+          continue;
+        }
+        if (line.isNotEmpty || eventData.isEmpty) continue;
+        final data = eventData.join('\n');
+        eventData.clear();
+        if (data == '[DONE]') break;
+        final event = jsonDecode(data) as Map<String, dynamic>;
+        if (event.containsKey('error')) {
+          throw const AiFailure('Google이 요약 생성 중 오류를 반환했습니다.');
+        }
+        final candidates = event['candidates'] as List? ?? [];
+        if (candidates.isEmpty) continue;
+        final candidate = candidates.first as Map;
+        final parts = candidate['content']?['parts'] as List? ?? [];
+        final previousLength = text.length;
+        for (final part in parts) {
+          if (part is Map &&
+              part['thought'] != true &&
+              part['text'] is String) {
+            text.write(part['text']);
+          }
+        }
+        if (text.length != previousLength) onProgress(text.toString());
+        final reason = candidate['finishReason'];
+        if (reason == 'STOP') {
+          completed = true;
+          break;
+        }
+        if (reason != null && reason != 'FINISH_REASON_UNSPECIFIED') {
+          throw const AiFailure('Google이 요약 생성을 완료하지 못했습니다.');
+        }
+      }
+      if (!completed || text.toString().trim().isEmpty) {
+        throw const AiFailure('요약 스트림에서 완성된 답변을 받지 못했습니다.');
+      }
+      return text.toString().trim();
+    } on AiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const AiFailure('AI 요약의 다음 응답을 기다리는 시간이 초과됐습니다.');
+    } on DioException catch (error) {
+      if (cancel.isCancelled) {
+        throw const AiFailure('AI 요약 전체 요청 시간이 초과됐습니다 (65초).');
+      }
+      throw _requestFailure(error, '요약 스트리밍');
+    } catch (_) {
+      throw const AiFailure('요약 스트림을 읽는 중 오류가 발생했습니다.');
+    } finally {
+      deadline.cancel();
+      cancel.cancel();
     }
   }
 
